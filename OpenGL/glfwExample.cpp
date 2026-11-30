@@ -20,6 +20,10 @@
 #include <string>
 #include <stdexcept>
 
+#include <fstream>
+#include <sstream>
+#include <nlohmann/json.hpp>
+
 struct Vertex {
     GLfloat x, y, z;
     GLfloat nx, ny, nz;
@@ -425,6 +429,129 @@ GLuint loadTexture(const std::string& filename)
     return texID;
 }
 
+struct RasterSphere {
+    glm::vec3 center;
+    float radius;
+    glm::vec3 color;
+};
+
+struct RasterScene {
+    glm::vec3 cameraPosition;
+    glm::vec3 cameraDirection;
+    glm::vec3 lightPosition;
+
+    float focalLength = 1.0f;
+    float imagePlaneWidth = 0.5f;
+
+    std::vector<RasterSphere> spheres;
+};
+
+glm::vec3 readSceneVec3(
+    const nlohmann::json& value)
+{
+    if (value.is_array())
+    {
+        return glm::vec3(
+            value.at(0).get<float>(),
+            value.at(1).get<float>(),
+            value.at(2).get<float>()
+        );
+    }
+
+    glm::vec3 result(0.0f);
+
+    std::istringstream stream(
+        value.get<std::string>()
+    );
+
+    if (!(stream >> result.x
+                 >> result.y
+                 >> result.z))
+    {
+        throw std::runtime_error(
+            "Invalid scene vector"
+        );
+    }
+
+    return result;
+}
+
+RasterScene loadRasterScene(
+    const std::string& filename)
+{
+    std::ifstream file(filename);
+
+    if (!file)
+    {
+        throw std::runtime_error(
+            "Cannot open scene: " + filename
+        );
+    }
+
+    nlohmann::json data;
+    file >> data;
+
+    const auto& scene = data.at("scene");
+    const auto& cam = scene.at("camera").at(0);
+    const auto& light = scene.at("light").at(0);
+
+    RasterScene result;
+
+    result.cameraPosition =
+        readSceneVec3(cam.at("position"));
+
+    result.cameraDirection =
+        readSceneVec3(cam.at("viewDir"));
+
+    result.focalLength =
+        cam.value("focalLength", 1.0f);
+
+    result.imagePlaneWidth =
+        cam.value("imagePlaneWidth", 0.5f);
+
+    result.lightPosition =
+        readSceneVec3(light.at("position"));
+
+    for (const auto& shape : scene.at("shape"))
+    {
+        if (shape.value("_type", "") != "sphere")
+            continue;
+
+        RasterSphere sphere;
+
+        sphere.center =
+            readSceneVec3(shape.at("center"));
+
+        sphere.radius =
+            shape.at("radius").get<float>();
+
+        sphere.color = glm::vec3(1.0f);
+
+        std::string shaderName =
+            shape.at("shader")
+                 .at("_ref")
+                 .get<std::string>();
+
+        for (const auto& material :
+             scene.at("shader"))
+        {
+            if (material.value("_name", "")
+                == shaderName)
+            {
+                sphere.color = readSceneVec3(
+                    material.at("diffuse")
+                );
+
+                break;
+            }
+        }
+
+        result.spheres.push_back(sphere);
+    }
+
+    return result;
+}
+
 int main() {
     if (!glfwInit()) {
         std::cerr << "Failed to initialize GLFW\n";
@@ -482,6 +609,23 @@ Mesh squareMesh = createMesh(createSquare());
 Mesh atlasMesh = createMesh(createAtlasMesh());
 
 Mesh sphereMesh = createMesh(createSphere());
+
+Mesh unitSphereMesh =
+    createMesh(createSphere(1.0f, 64, 128));
+
+RasterScene comparisonScene;
+
+try
+{
+    comparisonScene =
+        loadRasterScene("oneSphere.json");
+}
+catch (const std::exception& error)
+{
+    std::cerr << error.what() << std::endl;
+    glfwTerminate();
+    return EXIT_FAILURE;
+}
 
 // Load textures once, outside the rendering loop.
 GLuint squareTexture =
@@ -590,6 +734,8 @@ glBindTexture(GL_TEXTURE_2D, 0);
     << "4 Textured square\n"
     << "5 Texture atlas\n"
     << "6 Earth sphere\n"
+    << "7 Ray-tracer comparison\n"
+    << "8 Creative sphere scene\n"
     << "B Toggle one/two triangles\n"
     << "O Orthographic | P Perspective\n"
     << "W/A/S/D Move camera\n"
@@ -614,6 +760,39 @@ glBindTexture(GL_TEXTURE_2D, 0);
         if (glfwGetKey(window, GLFW_KEY_4) == GLFW_PRESS) mode = 3;
         if (glfwGetKey(window, GLFW_KEY_5) == GLFW_PRESS) mode = 4;
         if (glfwGetKey(window, GLFW_KEY_6) == GLFW_PRESS) mode = 5;
+        if (glfwGetKey(window, GLFW_KEY_7)
+    == GLFW_PRESS && mode != 6)
+{
+    mode = 6;
+
+    camera = OpenGLCamera(
+        comparisonScene.cameraPosition,
+        comparisonScene.cameraDirection
+    );
+
+    usePerspective = true;
+    modelScale = 1.0f;
+    offsetX = offsetY = 0.0f;
+    angle = 0.0f;
+    animateModel = false;
+}
+
+if (glfwGetKey(window, GLFW_KEY_8)
+    == GLFW_PRESS && mode != 7)
+{
+    mode = 7;
+
+    camera = OpenGLCamera(
+        glm::vec3(0.0f, 0.0f, 12.0f),
+        glm::vec3(0.0f, 0.0f, -1.0f)
+    );
+
+    usePerspective = true;
+    modelScale = 1.0f;
+    offsetX = offsetY = 0.0f;
+    angle = 0.0f;
+    animateModel = false;
+}
 
         const bool space = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
         const bool reset = glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS;
@@ -632,6 +811,15 @@ glBindTexture(GL_TEXTURE_2D, 0);
         }
         prevSpace = space;
         prevR = reset;
+        // Reset comparison mode to its original scene.
+        if (reset && mode == 6)
+        {
+            camera = OpenGLCamera(
+                comparisonScene.cameraPosition,
+                comparisonScene.cameraDirection
+            );
+            usePerspective = true;
+        }
         prevB = b;
 
         const float cameraStep = 5.0f * dt;
@@ -658,10 +846,46 @@ glBindTexture(GL_TEXTURE_2D, 0);
         glViewport(0, 0, width, height);
         const float aspect = static_cast<float>(width) / static_cast<float>(height);
         const glm::mat4 view = camera.viewMatrix();
-        const glm::mat4 projection = usePerspective
-            ? camera.perspectiveMatrix(aspect)
-            : camera.orthographicMatrix(aspect);
-        const glm::vec4 lightWorld(-3.0f, 5.0f, 10.0f, 1.0f);
+       glm::mat4 projection = usePerspective
+    ? camera.perspectiveMatrix(aspect)
+    : camera.orthographicMatrix(aspect);
+
+glm::vec4 lightWorld(
+    -3.0f, 5.0f, 10.0f, 1.0f
+);
+
+if (mode == 6)
+{
+    float planeHeight =
+        comparisonScene.imagePlaneWidth
+        / aspect;
+
+    float fovY = 2.0f * std::atan(
+        planeHeight /
+        (2.0f * comparisonScene.focalLength)
+    );
+
+    if (usePerspective)
+    {
+        projection = glm::perspective(
+            fovY,
+            aspect,
+            0.1f,
+            100.0f
+        );
+    }
+
+    lightWorld = glm::vec4(
+        comparisonScene.lightPosition,
+        1.0f
+    );
+
+    glClearColor(0.05f, 0.07f, 0.12f, 1.0f);
+}
+else
+{
+    glClearColor(0.14f, 0.17f, 0.22f, 1.0f);
+}
 
        glClear(
     GL_COLOR_BUFFER_BIT |
@@ -670,6 +894,11 @@ glBindTexture(GL_TEXTURE_2D, 0);
 
 // Textured objects all use Blinn-Phong.
 int shaderIndex = mode < 3 ? mode : 1;
+
+if (mode == 6)
+{
+    shaderIndex = 0; // Lambertian
+}
 
 ShaderProgram& shader =
     shaders[static_cast<size_t>(shaderIndex)];
@@ -806,6 +1035,105 @@ else if (mode == 5)
     );
 }
 
+// Silver: JSON ray-tracer comparison.
+else if (mode == 6)
+{
+    for (const RasterSphere& sphere :
+         comparisonScene.spheres)
+    {
+        glm::mat4 model(1.0f);
+
+        model = glm::translate(
+            model,
+            sphere.center +
+            glm::vec3(offsetX, offsetY, 0.0f)
+        );
+
+        model = glm::scale(
+            model,
+            glm::vec3(
+                sphere.radius * modelScale
+            )
+        );
+
+        shader.setObject(model, sphere.color);
+        shader.setTextures(0, 0);
+
+        glBindVertexArray(unitSphereMesh.vao);
+
+        glDrawArrays(
+            GL_TRIANGLES,
+            0,
+            unitSphereMesh.vertexCount
+        );
+
+        glBindVertexArray(0);
+    }
+}
+
+// Silver: Creative orbital sphere scene.
+else if (mode == 7)
+{
+    // Central sphere.
+    drawMesh(
+        sphereMesh,
+        glm::vec3(0.0f, 0.0f, 0.0f),
+        glm::vec3(0.95f, 0.55f, 0.08f),
+        0, 0, 0.0f
+    );
+
+    constexpr int sphereCount = 12;
+    constexpr float orbitRadius = 4.5f;
+    constexpr float PI = 3.14159265f;
+
+    for (int i = 0; i < sphereCount; ++i)
+    {
+        float theta =
+            2.0f * PI * i / sphereCount
+            + angle;
+
+        glm::vec3 position(
+            orbitRadius * std::cos(theta),
+            1.1f * std::sin(2.0f * theta),
+            orbitRadius * std::sin(theta)
+        );
+
+        glm::vec3 color(
+            0.55f + 0.4f * std::cos(theta),
+            0.55f + 0.4f *
+                std::cos(theta + 2.094f),
+            0.55f + 0.4f *
+                std::cos(theta + 4.189f)
+        );
+
+        glm::mat4 model(1.0f);
+
+        model = glm::translate(
+            model,
+            position +
+            glm::vec3(offsetX, offsetY, 0.0f)
+        );
+
+        model = glm::scale(
+            model,
+            glm::vec3(0.6f * modelScale)
+        );
+
+        shader.setObject(model, color);
+        shader.setTextures(0, 0);
+
+        glBindVertexArray(unitSphereMesh.vao);
+
+        glDrawArrays(
+            GL_TRIANGLES,
+            0,
+            unitSphereMesh.vertexCount
+        );
+
+        glBindVertexArray(0);
+    }
+}
+
 // Unbind textures after rendering.
 glActiveTexture(GL_TEXTURE1);
 glBindTexture(GL_TEXTURE_2D, 0);
@@ -823,6 +1151,7 @@ destroyMesh(triangleMesh);
 destroyMesh(squareMesh);
 destroyMesh(atlasMesh);
 destroyMesh(sphereMesh);
+destroyMesh(unitSphereMesh);
 
 // Release all texture objects.
 glDeleteTextures(1, &squareTexture);
@@ -834,6 +1163,6 @@ glDeleteTextures(1, &earthSpecularTexture);
 glfwDestroyWindow(window);
 glfwTerminate();
 
-return EXIT_FAILURE;
+return EXIT_SUCCESS;
 
 }

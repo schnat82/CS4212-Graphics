@@ -12,6 +12,7 @@ target_link_libraries(glfwExample PRIVATE
     GLEW::GLEW
     glfw
     glm::glm
+    nlohmann_json::nlohmann_json
 )
 
 if(APPLE)
@@ -68,3 +69,11 @@ foreach(TEXTURE_FILE ${TEXTURE_FILES})
         message(WARNING "Texture asset missing: ${TEXTURE_FILE}")
     endif()
 endforeach()
+
+add_custom_command(
+    TARGET glfwExample POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/raytracerComparisonAssets"
+        "$<TARGET_FILE_DIR:glfwExample>/raytracerComparisonAssets"
+    COMMENT "Copying raytracer comparison assets"
+)
