@@ -16,15 +16,212 @@
 #include "GLSL.h"
 #include "OpenGLCamera.h"
 
+#include <png.h>
+#include <string>
+#include <stdexcept>
+
 struct Vertex {
     GLfloat x, y, z;
     GLfloat nx, ny, nz;
+    GLfloat u, v;
 };
+struct Mesh {
+    GLuint vao = 0;
+    GLuint vbo = 0;
+    GLsizei vertexCount = 0;
+};
+
+Mesh createMesh(const std::vector<Vertex>& vertices)
+{
+    Mesh mesh;
+
+    mesh.vertexCount =
+        static_cast<GLsizei>(vertices.size());
+
+    glGenVertexArrays(1, &mesh.vao);
+    glGenBuffers(1, &mesh.vbo);
+
+    glBindVertexArray(mesh.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        vertices.size() * sizeof(Vertex),
+        vertices.data(),
+        GL_STATIC_DRAW
+    );
+
+    glEnableVertexAttribArray(0);
+
+    glVertexAttribPointer(
+        0, 3, GL_FLOAT, GL_FALSE,
+        sizeof(Vertex),
+        reinterpret_cast<void*>(
+            offsetof(Vertex, x))
+    );
+
+    glEnableVertexAttribArray(1);
+
+    glVertexAttribPointer(
+        1, 3, GL_FLOAT, GL_FALSE,
+        sizeof(Vertex),
+        reinterpret_cast<void*>(
+            offsetof(Vertex, nx))
+    );
+
+    glEnableVertexAttribArray(2);
+
+    glVertexAttribPointer(
+        2, 2, GL_FLOAT, GL_FALSE,
+        sizeof(Vertex),
+        reinterpret_cast<void*>(
+            offsetof(Vertex, u))
+    );
+
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    return mesh;
+}
+
+void destroyMesh(Mesh& mesh)
+{
+    glDeleteBuffers(1, &mesh.vbo);
+    glDeleteVertexArrays(1, &mesh.vao);
+
+    mesh = Mesh{};
+}
+
+std::vector<Vertex> createSquare()
+{
+    return {
+        // Position       Normal          UV
+
+        {-3, -3, 0,       0, 0, 1,       0, 0},
+        { 3, -3, 0,       0, 0, 1,       1, 0},
+        { 3,  3, 0,       0, 0, 1,       1, 1},
+
+        {-3, -3, 0,       0, 0, 1,       0, 0},
+        { 3,  3, 0,       0, 0, 1,       1, 1},
+        {-3,  3, 0,       0, 0, 1,       0, 1}
+    };
+}
+
+std::vector<Vertex> createAtlasMesh()
+{
+    return {
+        // FRONT FACE
+        // Normal: +Z
+        // Texture: Top-left quadrant
+
+        {-2, -2,  2,  0, 0, 1,  0.0, 0.5},
+        { 2, -2,  2,  0, 0, 1,  0.5, 0.5},
+        { 2,  2,  2,  0, 0, 1,  0.5, 1.0},
+
+        {-2, -2,  2,  0, 0, 1,  0.0, 0.5},
+        { 2,  2,  2,  0, 0, 1,  0.5, 1.0},
+        {-2,  2,  2,  0, 0, 1,  0.0, 1.0},
+
+        // RIGHT FACE
+        // Normal: +X
+        // Texture: Top-right quadrant
+
+        { 2, -2,  2,  1, 0, 0,  0.5, 0.5},
+        { 2, -2, -2,  1, 0, 0,  1.0, 0.5},
+        { 2,  2, -2,  1, 0, 0,  1.0, 1.0},
+
+        { 2, -2,  2,  1, 0, 0,  0.5, 0.5},
+        { 2,  2, -2,  1, 0, 0,  1.0, 1.0},
+        { 2,  2,  2,  1, 0, 0,  0.5, 1.0}
+    };
+}
+
+std::vector<Vertex> createSphere(
+    float radius = 3.0f,
+    int stacks = 64,
+    int sectors = 128)
+{
+    constexpr float PI = 3.14159265358979323846f;
+
+    std::vector<Vertex> vertices;
+
+    vertices.reserve(
+        6 * stacks * sectors
+    );
+
+    auto makeVertex = [&](int stack, int sector)
+    {
+        float t = static_cast<float>(stack)
+                  / stacks;
+
+        float u = static_cast<float>(sector)
+                  / sectors;
+
+        float theta = PI * t;
+
+        float phi = 2.0f * PI * u - PI;
+
+        float nx =
+            std::cos(phi) * std::sin(theta);
+
+        float ny = std::cos(theta);
+
+        float nz =
+            std::sin(phi) * std::sin(theta);
+
+        float x = radius * nx;
+        float y = radius * ny;
+        float z = radius * nz;
+
+        float v = 1.0f - t;
+
+        return Vertex{
+            x, y, z,
+            nx, ny, nz,
+            u, v
+        };
+    };
+
+    for (int i = 0; i < stacks; ++i)
+    {
+        for (int j = 0; j < sectors; ++j)
+        {
+            Vertex a = makeVertex(i, j);
+
+            Vertex b = makeVertex(i + 1, j);
+
+            Vertex c = makeVertex(i + 1, j + 1);
+
+            Vertex d = makeVertex(i, j + 1);
+
+            // Skip degenerate triangles at poles.
+            if (i != stacks - 1)
+            {
+                vertices.push_back(a);
+                vertices.push_back(c);
+                vertices.push_back(b);
+            }
+
+            if (i != 0)
+            {
+                vertices.push_back(a);
+                vertices.push_back(d);
+                vertices.push_back(c);
+            }
+        }
+    }
+
+    return vertices;
+}
 
 struct ShaderProgram {
     sivelab::GLSLObject shader;
     GLint proj = -1, view = -1, model = -1, normal = -1;
     GLint light = -1, eye = -1, diffuse = -1, specular = -1, exponent = -1;
+    GLint texUnitID = -1;
+    GLint specTexUnitID = -1;
+    GLint useTextureID = -1;
+    GLint useSpecularTextureID = -1;
 
     bool load(const char* fragmentFilename) {
         shader.addShader("vertexShader_PrepForPerFragment.glsl",
@@ -40,6 +237,18 @@ struct ShaderProgram {
         diffuse = shader.createUniform("diffuseComponent");
         specular = shader.createUniform("specularComponent");
         exponent = shader.createUniform("phongExponent");
+        texUnitID =
+        shader.createUniform("textureUnit");
+
+    specTexUnitID =
+        shader.createUniform("specularTextureUnit");
+
+    useTextureID =
+        shader.createUniform("useTexture");
+
+    useSpecularTextureID =
+        shader.createUniform("useSpecularTexture");
+
         return proj >= 0 && view >= 0 && model >= 0 && normal >= 0;
     }
 
@@ -60,7 +269,161 @@ struct ShaderProgram {
         if (specular >= 0) glUniform3f(specular, 0.95f, 0.95f, 0.95f);
         if (exponent >= 0) glUniform1f(exponent, 48.0f);
     }
+    void setTextures(GLuint diffuseTexture = 0,
+                 GLuint specularTexture = 0)
+    {
+    if (useTextureID >= 0)
+    {
+        glUniform1i(
+            useTextureID,
+            diffuseTexture != 0
+        );
+    }
+
+    if (useSpecularTextureID >= 0)
+    {
+        glUniform1i(
+            useSpecularTextureID,
+            specularTexture != 0
+        );
+    }
+
+    // Diffuse texture on texture unit 0.
+    glActiveTexture(GL_TEXTURE0);
+
+    glBindTexture(
+        GL_TEXTURE_2D, diffuseTexture
+    );
+
+    if (texUnitID >= 0)
+    {
+        glUniform1i(texUnitID, 0);
+    }
+
+    // Specular texture on texture unit 1.
+    glActiveTexture(GL_TEXTURE1);
+
+    glBindTexture(
+        GL_TEXTURE_2D, specularTexture
+    );
+
+    if (specTexUnitID >= 0)
+    {
+        glUniform1i(specTexUnitID, 1);
+    }
+
+    // Restore the default active texture unit.
+    glActiveTexture(GL_TEXTURE0);
+}
 };
+
+GLuint loadTexture(const std::string& filename)
+{
+    std::cout << "Reading texture map: "
+              << filename << std::endl;
+
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+
+    if (!png_image_begin_read_from_file(
+            &image, filename.c_str()))
+    {
+        std::cerr << "Unable to read "
+                  << filename << ": "
+                  << image.message << std::endl;
+
+        png_image_free(&image);
+        return 0;
+    }
+
+    image.format = PNG_FORMAT_RGB;
+
+    std::vector<unsigned char> pixels(
+        PNG_IMAGE_SIZE(image));
+
+    if (!png_image_finish_read(
+            &image, nullptr, pixels.data(),
+            0, nullptr))
+    {
+        std::cerr << "Unable to decode "
+                  << filename << std::endl;
+
+        png_image_free(&image);
+        return 0;
+    }
+
+    int pngWidth = static_cast<int>(image.width);
+    int pngHeight = static_cast<int>(image.height);
+
+    std::vector<float> texData(
+        static_cast<size_t>(pngWidth) *
+        pngHeight * 3);
+
+    size_t idx = 0;
+
+    // Flip the image vertically and normalize
+    // RGB values from [0,255] to [0,1].
+    for (int row = 0; row < pngHeight; ++row)
+    {
+        for (int col = 0; col < pngWidth; ++col)
+        {
+            size_t pixelIndex =
+                (static_cast<size_t>(
+                    pngHeight - row - 1) *
+                    pngWidth + col) * 3;
+
+            texData[idx++] =
+                pixels[pixelIndex] / 255.0f;
+
+            texData[idx++] =
+                pixels[pixelIndex + 1] / 255.0f;
+
+            texData[idx++] =
+                pixels[pixelIndex + 2] / 255.0f;
+        }
+    }
+
+    png_image_free(&image);
+
+    // Create the texture object on the GPU.
+    GLuint texID = 0;
+
+    glGenTextures(1, &texID);
+    glBindTexture(GL_TEXTURE_2D, texID);
+
+    glTexParameteri(GL_TEXTURE_2D,
+                    GL_TEXTURE_WRAP_S, GL_REPEAT);
+
+    glTexParameteri(GL_TEXTURE_2D,
+                    GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+    glTexParameteri(GL_TEXTURE_2D,
+                    GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    glTexParameteri(GL_TEXTURE_2D,
+                    GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+
+    // Transfer texture data from CPU to GPU.
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGB,
+        pngWidth,
+        pngHeight,
+        0,
+        GL_RGB,
+        GL_FLOAT,
+        texData.data()
+    );
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    std::cout << "Loaded texture: "
+              << pngWidth << " x "
+              << pngHeight << std::endl;
+
+    return texID;
+}
 
 int main() {
     if (!glfwInit()) {
@@ -96,26 +459,83 @@ int main() {
 
     // Interleaved position + normal, replacing the earlier position + color VBO.
     // Counterclockwise triangle in the XY plane, facing toward +Z (the camera).
-    const std::array<Vertex, 3> vertices = {{
-        {-1.65f, -1.4f, 0.0f, 0.0f, 0.0f, 1.0f},
-        { 1.65f, -1.4f, 0.0f, 0.0f, 0.0f, 1.0f},
-        { 0.0f,   1.6f, 0.0f, 0.0f, 0.0f, 1.0f}
-    }};
+    // Original triangle from previous lab.
+const std::vector<Vertex> triangleVertices = {
+    {-1.65f, -1.4f, 0.0f,
+      0.0f, 0.0f, 1.0f,
+      0.0f, 0.0f},
 
-    GLuint vbo = 0, vao = 0;
-    glGenVertexArrays(1, &vao);
-    glGenBuffers(1, &vbo);
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices.data(), GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                          reinterpret_cast<void*>(offsetof(Vertex, x)));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                          reinterpret_cast<void*>(offsetof(Vertex, nx)));
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    { 1.65f, -1.4f, 0.0f,
+      0.0f, 0.0f, 1.0f,
+      1.0f, 0.0f},
+
+    { 0.0f, 1.6f, 0.0f,
+      0.0f, 0.0f, 1.0f,
+      0.5f, 1.0f}
+};
+
+// Initialize geometry.
+Mesh triangleMesh = createMesh(triangleVertices);
+
+Mesh squareMesh = createMesh(createSquare());
+
+Mesh atlasMesh = createMesh(createAtlasMesh());
+
+Mesh sphereMesh = createMesh(createSphere());
+
+// Load textures once, outside the rendering loop.
+GLuint squareTexture =
+    loadTexture("textureMap.png");
+
+GLuint atlasTexture =
+    loadTexture("textureAtlas.png");
+
+GLuint earthDiffuseTexture =
+    loadTexture("earth_daymap_2k.png");
+
+GLuint earthSpecularTexture =
+    loadTexture("earth_specular_map_2k.png");
+
+if (squareTexture == 0)
+{
+    std::cerr << "Step 4 texture is missing.\n";
+}
+
+if (atlasTexture == 0)
+{
+    std::cerr << "Step 5 texture is missing.\n";
+}
+
+if (earthDiffuseTexture == 0 ||
+    earthSpecularTexture == 0)
+{
+    std::cerr << "Bonus textures are missing.\n";
+}
+
+for (GLuint texture : {
+    earthDiffuseTexture,
+    earthSpecularTexture})
+{
+    if (texture != 0)
+    {
+        glBindTexture(GL_TEXTURE_2D, texture);
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_WRAP_S,
+            GL_REPEAT
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_WRAP_T,
+            GL_CLAMP_TO_EDGE
+        );
+    }
+}
+
+glBindTexture(GL_TEXTURE_2D, 0);
+ 
 
     std::array<ShaderProgram, 3> shaders;
     const std::array<const char*, 3> fragmentFiles = {{
@@ -126,17 +546,33 @@ int main() {
     for (std::size_t i = 0; i < shaders.size(); ++i) {
         if (!shaders[i].load(fragmentFiles[i])) {
             std::cerr << "Failed to load shaders for " << fragmentFiles[i] << '\n';
-            glDeleteBuffers(1, &vbo);
-            glDeleteVertexArrays(1, &vao);
+           destroyMesh(triangleMesh);
+            destroyMesh(squareMesh);
+            destroyMesh(atlasMesh);
+            destroyMesh(sphereMesh);
+
+            glDeleteTextures(1, &squareTexture);
+            glDeleteTextures(1, &atlasTexture);
+            glDeleteTextures(1, &earthDiffuseTexture);
+            glDeleteTextures(1, &earthSpecularTexture);
+
             glfwDestroyWindow(window);
             glfwTerminate();
-            return EXIT_FAILURE;
+
+            return EXIT_SUCCESS;        
         }
     }
 
     OpenGLCamera camera(glm::vec3(0.0f, 0.0f, 12.0f),
                         glm::vec3(0.0f, 0.0f, -1.0f));
-    int mode = 0;  // 0 Lambertian, 1 Blinn-Phong, 2 normal
+    // 0 = Lambertian
+// 1 = Blinn-Phong
+// 2 = Normal visualization
+// 3 = Textured square
+// 4 = Texture atlas
+// 5 = Earth sphere
+
+    int mode = 3;
     bool usePerspective = false;
     bool showTwoTriangles = true;
     bool animateModel = false;
@@ -146,12 +582,22 @@ int main() {
     double previousTime = glfwGetTime();
     bool prevSpace = false, prevR = false, prevB = false;
 
-    std::cout << "\nCONTROLS:\n"
-              << "1 Lambertian | 2 Blinn-Phong | 3 Normal visualization\n"
-              << "B Toggle one/two triangles | O Orthographic | P Perspective\n"
-              << "W/A/S/D move camera | Q/E move down/up\n"
-              << "Arrow keys translate models | Z/X scale | SPACE rotate/pause\n"
-              << "R Reset | ESC Exit\n";
+    std::cout
+    << "\nCONTROLS:\n"
+    << "1 Lambertian\n"
+    << "2 Blinn-Phong\n"
+    << "3 Normal visualization\n"
+    << "4 Textured square\n"
+    << "5 Texture atlas\n"
+    << "6 Earth sphere\n"
+    << "B Toggle one/two triangles\n"
+    << "O Orthographic | P Perspective\n"
+    << "W/A/S/D Move camera\n"
+    << "Q/E Move down/up\n"
+    << "Arrow keys Translate models\n"
+    << "Z/X Scale\n"
+    << "SPACE Rotate/pause\n"
+    << "R Reset | ESC Exit\n";
 
     while (!glfwWindowShouldClose(window)) {
         const double now = glfwGetTime();
@@ -165,6 +611,9 @@ int main() {
         if (glfwGetKey(window, GLFW_KEY_3) == GLFW_PRESS) mode = 2;
         if (glfwGetKey(window, GLFW_KEY_O) == GLFW_PRESS) usePerspective = false;
         if (glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS) usePerspective = true;
+        if (glfwGetKey(window, GLFW_KEY_4) == GLFW_PRESS) mode = 3;
+        if (glfwGetKey(window, GLFW_KEY_5) == GLFW_PRESS) mode = 4;
+        if (glfwGetKey(window, GLFW_KEY_6) == GLFW_PRESS) mode = 5;
 
         const bool space = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
         const bool reset = glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS;
@@ -214,35 +663,177 @@ int main() {
             : camera.orthographicMatrix(aspect);
         const glm::vec4 lightWorld(-3.0f, 5.0f, 10.0f, 1.0f);
 
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        ShaderProgram& shader = shaders[static_cast<std::size_t>(mode)];
-        shader.setFrame(projection, view, camera.position(), lightWorld);
-        glBindVertexArray(vao);
+       glClear(
+    GL_COLOR_BUFFER_BIT |
+    GL_DEPTH_BUFFER_BIT
+);
 
-        auto drawTriangle = [&](const glm::vec3& translation, const glm::vec3& color) {
-            glm::mat4 model(1.0f);
-            model = glm::translate(model, translation + glm::vec3(offsetX, offsetY, 0.0f));
-            model = glm::rotate(model, angle, glm::vec3(0.0f, 1.0f, 0.0f));
-            model = glm::scale(model, glm::vec3(modelScale));
-            shader.setObject(model, color);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-        };
+// Textured objects all use Blinn-Phong.
+int shaderIndex = mode < 3 ? mode : 1;
 
-        if (showTwoTriangles) {
-            // Exact world-space positions requested by the lab.
-            drawTriangle(glm::vec3(-2.0f, 1.0f, 4.0f), glm::vec3(0.12f, 0.35f, 1.0f));
-            drawTriangle(glm::vec3( 2.0f,-1.0f, 4.0f), glm::vec3(1.0f, 0.12f, 0.12f));
-        } else {
-            drawTriangle(glm::vec3(0.0f, 0.0f, 4.0f), glm::vec3(0.15f, 0.62f, 1.0f));
-        }
-        glBindVertexArray(0);
-        shader.shader.deactivate();
-        glfwSwapBuffers(window);
+ShaderProgram& shader =
+    shaders[static_cast<size_t>(shaderIndex)];
+
+shader.setFrame(
+    projection,
+    view,
+    camera.position(),
+    lightWorld
+);
+
+// General-purpose mesh drawing function.
+auto drawMesh = [&](
+    const Mesh& mesh,
+    const glm::vec3& translation,
+    const glm::vec3& color,
+    GLuint diffuseTexture,
+    GLuint specularTexture,
+    float baseRotation)
+{
+    glm::mat4 model(1.0f);
+
+    model = glm::translate(
+        model,
+        translation +
+        glm::vec3(offsetX, offsetY, 0.0f)
+    );
+
+    model = glm::rotate(
+        model,
+        angle + baseRotation,
+        glm::vec3(0.0f, 1.0f, 0.0f)
+    );
+
+    model = glm::scale(
+        model,
+        glm::vec3(modelScale)
+    );
+
+    shader.setObject(model, color);
+
+    // Shader is already active.
+    shader.setTextures(
+        diffuseTexture,
+        specularTexture
+    );
+
+    glBindVertexArray(mesh.vao);
+
+    glDrawArrays(
+        GL_TRIANGLES,
+        0,
+        mesh.vertexCount
+    );
+
+    glBindVertexArray(0);
+};
+
+// Previous lab shader demonstrations.
+if (mode < 3)
+{
+    if (showTwoTriangles)
+    {
+        drawMesh(
+            triangleMesh,
+            glm::vec3(-2.0f, 1.0f, 4.0f),
+            glm::vec3(0.12f, 0.35f, 1.0f),
+            0, 0, 0.0f
+        );
+
+        drawMesh(
+            triangleMesh,
+            glm::vec3(2.0f, -1.0f, 4.0f),
+            glm::vec3(1.0f, 0.12f, 0.12f),
+            0, 0, 0.0f
+        );
+    }
+    else
+    {
+        drawMesh(
+            triangleMesh,
+            glm::vec3(0.0f, 0.0f, 4.0f),
+            glm::vec3(0.15f, 0.62f, 1.0f),
+            0, 0, 0.0f
+        );
+    }
+}
+
+// Step 4: Textured square.
+else if (mode == 3)
+{
+    drawMesh(
+        squareMesh,
+        glm::vec3(0.0f, 0.0f, 4.0f),
+        glm::vec3(1.0f),
+        squareTexture,
+        0,
+        0.0f
+    );
+}
+
+// Step 5: Two faces using a texture atlas.
+else if (mode == 4)
+{
+    // Illuminate both perpendicular faces.
+    if (shader.light >= 0)
+    {
+        glUniform4f(
+            shader.light,
+            6.0f, 5.0f, 10.0f, 1.0f
+        );
     }
 
-    glDeleteBuffers(1, &vbo);
-    glDeleteVertexArrays(1, &vao);
-    glfwDestroyWindow(window);
-    glfwTerminate();
-    return EXIT_SUCCESS;
+    drawMesh(
+        atlasMesh,
+        glm::vec3(0.0f, 0.0f, 2.0f),
+        glm::vec3(1.0f),
+        atlasTexture,
+        0,
+        glm::radians(-35.0f)
+    );
+}
+
+// Bonus: Earth sphere.
+else if (mode == 5)
+{
+    drawMesh(
+        sphereMesh,
+        glm::vec3(0.0f, 0.0f, 2.0f),
+        glm::vec3(1.0f),
+        earthDiffuseTexture,
+        earthSpecularTexture,
+        0.0f
+    );
+}
+
+// Unbind textures after rendering.
+glActiveTexture(GL_TEXTURE1);
+glBindTexture(GL_TEXTURE_2D, 0);
+
+glActiveTexture(GL_TEXTURE0);
+glBindTexture(GL_TEXTURE_2D, 0);
+
+shader.shader.deactivate();
+
+glfwSwapBuffers(window);
+}
+
+// Release all mesh resources.
+destroyMesh(triangleMesh);
+destroyMesh(squareMesh);
+destroyMesh(atlasMesh);
+destroyMesh(sphereMesh);
+
+// Release all texture objects.
+glDeleteTextures(1, &squareTexture);
+glDeleteTextures(1, &atlasTexture);
+glDeleteTextures(1, &earthDiffuseTexture);
+glDeleteTextures(1, &earthSpecularTexture);
+
+// Destroy the OpenGL context.
+glfwDestroyWindow(window);
+glfwTerminate();
+
+return EXIT_FAILURE;
+
 }

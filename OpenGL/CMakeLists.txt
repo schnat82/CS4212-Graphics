@@ -46,3 +46,25 @@ foreach(SHADER_FILE ${SHADER_FILES})
         COMMENT "Copying shader: ${SHADER_FILE}"
     )
 endforeach()
+
+# Texture assets
+set(TEXTURE_FILES
+    texture_map.png
+    textureAtlas.png
+    earth_daymap_2k.png
+    earth_specular_map_2k.png
+)
+
+foreach(TEXTURE_FILE ${TEXTURE_FILES})
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${TEXTURE_FILE}")
+        add_custom_command(
+            TARGET glfwExample POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/${TEXTURE_FILE}"
+                "$<TARGET_FILE_DIR:glfwExample>/${TEXTURE_FILE}"
+            COMMENT "Copying texture: ${TEXTURE_FILE}"
+        )
+    else()
+        message(WARNING "Texture asset missing: ${TEXTURE_FILE}")
+    endif()
+endforeach()
