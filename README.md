@@ -126,3 +126,69 @@ Then, when you restart your terminals, you should be able to run the vcpkg progr
 vcpkg
 ```
 
+For the Silver checkpoint, I extended my previous OpenGL labs to support real-time rendering of triangle meshes and spheres. I implemented Lambertian and Blinn-Phong shading using GLSL vertex and fragment shaders. I also implemented model, view, and perspective transformations, along with an interactive camera.
+
+Spheres are converted into triangle meshes using 64 stacks and 128 sectors, resulting in 16,128 triangles per sphere. I also added support for loading sphere geometry, camera information, materials, and lighting from a JSON scene file.
+
+Build and Run
+
+From the root directory:
+
+cmake -S . -B buildDev
+cmake --build buildDev --config Debug --target glfwExample
+cd buildDev/OpenGL/Debug
+./glfwExample.exe
+
+Controls
+
+1 - Lambertian shading
+
+2 - Blinn-Phong shading
+
+3 - Normal visualization
+
+4 - Textured square
+
+5 - Texture atlas
+
+6 - Earth sphere
+
+7 - Ray tracer comparison scene
+
+8 - Creative sphere scene
+
+W/A/S/D - Move camera forward, left, backward, and right
+
+Q/E - Move camera down and up
+
+Arrow keys - Translate objects
+
+Z/X - Scale objects
+
+Space - Toggle animation
+
+O/P - Orthographic/perspective projection
+
+B - Toggle one or two triangles
+
+R - Reset camera and transformations
+
+Esc - Close window
+
+Ray Tracer vs. Rasterizer
+
+For my comparison, I rendered oneSphere.json using both my ray tracer and OpenGL rasterizer. Both use Lambertian shading and the same camera, geometry, material, and lighting information.
+
+The main difference is that the ray tracer calculates intersections with a mathematical sphere, while the rasterizer approximates the sphere using triangles. My ray tracer also supports supersampling, shadows, and reflections, which are not currently implemented in my rasterizer. The main advantage of the rasterizer is its ability to render scenes in real time.
+
+Comparison images:
+
+silver/raytracer_comparison.png
+
+silver/rasterizer_comparison.png
+
+Creative Scene
+
+For my creative scene, I created a large golden sphere surrounded by 12 smaller colored spheres. The scene uses Blinn-Phong shading and renders 209,664 triangles per frame. The user can animate the spheres, move the camera, and modify the model transformations in real time.
+
+Creative scene image: silver/creative_scene.png

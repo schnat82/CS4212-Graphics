@@ -36,6 +36,8 @@ set(SHADER_FILES
     fragmentShader_Lambertian.glsl
     fragmentShader_BlinnPhong.glsl
     fragmentShader_Normal.glsl
+    vertexShader_screenQuad.glsl
+    fragmentShader_gammaCorrection.glsl
 )
 
 foreach(SHADER_FILE ${SHADER_FILES})
@@ -70,10 +72,14 @@ foreach(TEXTURE_FILE ${TEXTURE_FILES})
     endif()
 endforeach()
 
-add_custom_command(
-    TARGET glfwExample POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/raytracerComparisonAssets"
-        "$<TARGET_FILE_DIR:glfwExample>/raytracerComparisonAssets"
-    COMMENT "Copying raytracer comparison assets"
-)
+if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/raytracerComparisonAssets")
+    add_custom_command(
+        TARGET glfwExample POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/raytracerComparisonAssets"
+            "$<TARGET_FILE_DIR:glfwExample>/raytracerComparisonAssets"
+        COMMENT "Copying raytracer comparison assets"
+    )
+else()
+    message(WARNING "Raytracer comparison assets directory missing")
+endif()

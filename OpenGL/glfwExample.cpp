@@ -716,6 +716,136 @@ glBindTexture(GL_TEXTURE_2D, 0);
 // 4 = Texture atlas
 // 5 = Earth sphere
 
+// FBO setup
+GLuint fboID, fboTextureID, fboRBOID;
+
+glGenFramebuffers(1, &fboID);
+glBindFramebuffer(GL_FRAMEBUFFER, fboID);
+
+// Color texture attachment
+glGenTextures(1, &fboTextureID);
+glBindTexture(GL_TEXTURE_2D, fboTextureID);
+
+glTexParameteri(GL_TEXTURE_2D,
+                GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+
+glTexParameteri(GL_TEXTURE_2D,
+                GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+glTexParameteri(GL_TEXTURE_2D,
+                GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+
+glTexParameteri(GL_TEXTURE_2D,
+                GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+glFramebufferTexture2D(
+    GL_FRAMEBUFFER,
+    GL_COLOR_ATTACHMENT0,
+    GL_TEXTURE_2D,
+    fboTextureID,
+    0
+);
+
+// Depth renderbuffer
+glGenRenderbuffers(1, &fboRBOID);
+glBindRenderbuffer(GL_RENDERBUFFER, fboRBOID);
+
+glFramebufferRenderbuffer(
+    GL_FRAMEBUFFER,
+    GL_DEPTH_STENCIL_ATTACHMENT,
+    GL_RENDERBUFFER,
+    fboRBOID
+);
+
+glBindRenderbuffer(GL_RENDERBUFFER, 0);
+glBindFramebuffer(GL_FRAMEBUFFER, 0);
+glBindTexture(GL_TEXTURE_2D, 0);
+
+int fboWidth = 0;
+int fboHeight = 0;
+
+// Screen-filling quad
+GLuint screenQuadVBO, screenQuadVAO;
+
+std::vector<float> screenQuadVertices = {
+    // Position         Texture coordinates
+    -1.0f,  1.0f,       0.0f, 1.0f,
+    -1.0f, -1.0f,       0.0f, 0.0f,
+     1.0f,  1.0f,       1.0f, 1.0f,
+     1.0f, -1.0f,       1.0f, 0.0f
+};
+
+glGenBuffers(1, &screenQuadVBO);
+glBindBuffer(GL_ARRAY_BUFFER, screenQuadVBO);
+
+glBufferData(
+    GL_ARRAY_BUFFER,
+    screenQuadVertices.size() * sizeof(float),
+    screenQuadVertices.data(),
+    GL_STATIC_DRAW
+);
+
+glGenVertexArrays(1, &screenQuadVAO);
+glBindVertexArray(screenQuadVAO);
+
+glBindBuffer(GL_ARRAY_BUFFER, screenQuadVBO);
+
+glEnableVertexAttribArray(0);
+
+glVertexAttribPointer(
+    0, 2, GL_FLOAT, GL_FALSE,
+    4 * sizeof(float),
+    nullptr
+);
+
+glEnableVertexAttribArray(1);
+
+glVertexAttribPointer(
+    1, 2, GL_FLOAT, GL_FALSE,
+    4 * sizeof(float),
+    reinterpret_cast<void*>(2 * sizeof(float))
+);
+
+glBindVertexArray(0);
+glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+// Gamma correction shader
+sivelab::GLSLObject gammaShader;
+
+gammaShader.addShader(
+    "vertexShader_screenQuad.glsl",
+    sivelab::GLSLObject::VERTEX_SHADER
+);
+
+gammaShader.addShader(
+    "fragmentShader_gammaCorrection.glsl",
+    sivelab::GLSLObject::FRAGMENT_SHADER
+);
+
+if (gammaShader.createProgram() == 0)
+{
+    std::cerr << "Failed to create gamma shader\n";
+    glfwTerminate();
+    return EXIT_FAILURE;
+}
+
+GLint gammaTextureID =
+    gammaShader.createUniform("fboTexture");
+
+GLint gammaGammaID =
+    gammaShader.createUniform("gamma");
+
+float gammaValue = 2.2f;
+
+bool gammaEnabled = true;
+
+bool prevG = false;
+bool prevH = false;
+bool prevJ = false;
+
+// Gamma correction is handled by our shader.
+glDisable(GL_FRAMEBUFFER_SRGB);
+
     int mode = 3;
     bool usePerspective = false;
     bool showTwoTriangles = true;
@@ -743,6 +873,9 @@ glBindTexture(GL_TEXTURE_2D, 0);
     << "Arrow keys Translate models\n"
     << "Z/X Scale\n"
     << "SPACE Rotate/pause\n"
+    << "G Increase gamma\n"
+    << "H Decrease gamma\n"
+    << "J Toggle gamma correction\n"
     << "R Reset | ESC Exit\n";
 
     while (!glfwWindowShouldClose(window)) {
@@ -822,6 +955,41 @@ if (glfwGetKey(window, GLFW_KEY_8)
         }
         prevB = b;
 
+        // Gamma correction controls
+const bool g =
+    glfwGetKey(window, GLFW_KEY_G) == GLFW_PRESS;
+
+const bool h =
+    glfwGetKey(window, GLFW_KEY_H) == GLFW_PRESS;
+
+const bool j =
+    glfwGetKey(window, GLFW_KEY_J) == GLFW_PRESS;
+
+if (g && !prevG)
+{
+    gammaValue = glm::min(5.0f, gammaValue * 1.1f);
+    std::cout << "Gamma: " << gammaValue << std::endl;
+}
+
+if (h && !prevH)
+{
+    gammaValue = glm::max(0.1f, gammaValue / 1.1f);
+    std::cout << "Gamma: " << gammaValue << std::endl;
+}
+
+if (j && !prevJ)
+{
+    gammaEnabled = !gammaEnabled;
+
+    std::cout << "Gamma correction: "
+              << (gammaEnabled ? "On" : "Off")
+              << std::endl;
+}
+
+prevG = g;
+prevH = h;
+prevJ = j;
+
         const float cameraStep = 5.0f * dt;
         if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) camera.moveForward(cameraStep);
         if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) camera.moveForward(-cameraStep);
@@ -841,9 +1009,63 @@ if (glfwGetKey(window, GLFW_KEY_8)
         if (animateModel) angle += glm::radians(35.0f) * dt;
 
         int width = 0, height = 0;
-        glfwGetFramebufferSize(window, &width, &height);
-        if (width <= 0 || height <= 0) continue;
-        glViewport(0, 0, width, height);
+
+glfwGetFramebufferSize(window, &width, &height);
+
+if (width <= 0 || height <= 0)
+    continue;
+
+// PASS 1: Render scene to the FBO
+glBindFramebuffer(GL_FRAMEBUFFER, fboID);
+
+// Allocate or resize the framebuffer attachments.
+if (width != fboWidth || height != fboHeight)
+{
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, fboTextureID);
+
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGB8,
+        width,
+        height,
+        0,
+        GL_RGB,
+        GL_UNSIGNED_BYTE,
+        nullptr
+    );
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glBindRenderbuffer(GL_RENDERBUFFER, fboRBOID);
+
+    glRenderbufferStorage(
+        GL_RENDERBUFFER,
+        GL_DEPTH24_STENCIL8,
+        width,
+        height
+    );
+
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER)
+        != GL_FRAMEBUFFER_COMPLETE)
+    {
+        std::cerr << "Framebuffer is not complete!"
+                  << std::endl;
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        break;
+    }
+
+    fboWidth = width;
+    fboHeight = height;
+}
+
+glEnable(GL_DEPTH_TEST);
+glViewport(0, 0, width, height);
+
         const float aspect = static_cast<float>(width) / static_cast<float>(height);
         const glm::mat4 view = camera.viewMatrix();
        glm::mat4 projection = usePerspective
@@ -1143,8 +1365,49 @@ glBindTexture(GL_TEXTURE_2D, 0);
 
 shader.shader.deactivate();
 
+// PASS 2: Render FBO texture to the back buffer
+glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+glViewport(0, 0, width, height);
+
+glClear(GL_COLOR_BUFFER_BIT);
+
+glDisable(GL_DEPTH_TEST);
+
+gammaShader.activate();
+
+// Bind the rendered scene texture.
+glActiveTexture(GL_TEXTURE0);
+glBindTexture(GL_TEXTURE_2D, fboTextureID);
+
+glUniform1i(gammaTextureID, 0);
+
+// Gamma of 1.0 leaves the colors unchanged.
+glUniform1f(
+    gammaGammaID,
+    gammaEnabled ? gammaValue : 1.0f
+);
+
+// Draw the screen-filling quad.
+glBindVertexArray(screenQuadVAO);
+
+glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+glBindVertexArray(0);
+glBindTexture(GL_TEXTURE_2D, 0);
+
+gammaShader.deactivate();
+
 glfwSwapBuffers(window);
 }
+
+
+// Release FBO and screen quad resources.
+glDeleteFramebuffers(1, &fboID);
+glDeleteTextures(1, &fboTextureID);
+glDeleteRenderbuffers(1, &fboRBOID);
+glDeleteBuffers(1, &screenQuadVBO);
+glDeleteVertexArrays(1, &screenQuadVAO);
 
 // Release all mesh resources.
 destroyMesh(triangleMesh);
