@@ -131,3 +131,26 @@ target_link_libraries(
     PNG::PNG
     ZLIB::ZLIB
 )
+
+
+# Gold project: disco ball, caustics and volumetric lighting.
+add_executable(disco_scene
+    disco_scene.cpp
+    ${CMAKE_SOURCE_DIR}/src/DiscoScene.cpp
+    ${CMAKE_SOURCE_DIR}/src/DiscoScene.h
+)
+
+target_link_libraries(
+    disco_scene
+    PRIVATE
+    cs4212-util
+    PNG::PNG
+    ZLIB::ZLIB
+)
+
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(
+        disco_scene
+        PRIVATE OpenMP::OpenMP_CXX
+    )
+endif()
