@@ -608,14 +608,15 @@ int main() {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
-    GLFWwindow* window = glfwCreateWindow(1000, 1000, "CS4212 - GLSL Shaders Lab", nullptr, nullptr);
+    glfwWindowHint(GLFW_SAMPLES, 0);
+    GLFWwindow* window = glfwCreateWindow(600, 600, "CS4212 - GLSL Shaders Lab", nullptr, nullptr);
     if (!window) {
         std::cerr << "Failed to create GLFW window\n";
         glfwTerminate();
         return EXIT_FAILURE;
     }
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(1);
+    glfwSwapInterval(0);
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK) {
         std::cerr << "Failed to initialize GLEW\n";
@@ -628,6 +629,7 @@ int main() {
     std::cout << "OpenGL: " << glGetString(GL_VERSION) << '\n';
     std::cout << "GLSL: " << glGetString(GL_SHADING_LANGUAGE_VERSION) << '\n';
     glEnable(GL_DEPTH_TEST);
+    glDisable(GL_MULTISAMPLE);
     glDepthFunc(GL_LESS);
     glClearColor(0.14f, 0.17f, 0.22f, 1.0f);
 
@@ -909,6 +911,8 @@ glDisable(GL_FRAMEBUFFER_SRGB);
     float modelScale = 1.0f;
     float offsetX = 0.0f, offsetY = 0.0f;
     double previousTime = glfwGetTime();
+    double lastFPSUpdate = glfwGetTime();
+    int frameCount = 0;
     bool prevSpace = false, prevR = false, prevB = false;
 
     std::cout
@@ -1471,6 +1475,50 @@ glBindTexture(GL_TEXTURE_2D, 0);
 gammaShader.deactivate();
 
 glfwSwapBuffers(window);
+
+if (mode == 8)
+{
+    frameCount++;
+
+    double currentTime = glfwGetTime();
+    double elapsed = currentTime - lastFPSUpdate;
+
+    if (elapsed >= 1.0)
+    {
+        double fps = frameCount / elapsed;
+        double frameTime = 1000.0 / fps;
+
+        std::cout << "Resolution: " << width << "x" << height
+                  << " | FPS: " << fps
+                  << " | Render time: " << frameTime
+                  << " ms" << std::endl;
+
+        frameCount = 0;
+        lastFPSUpdate = currentTime;
+    }
+}
+else
+{
+    frameCount = 0;
+    lastFPSUpdate = glfwGetTime();
+}
+}
+frameCount++;
+
+double currentTime = glfwGetTime();
+double elapsed = currentTime - lastFPSUpdate;
+
+if (elapsed >= 1.0)
+{
+    double fps = frameCount / elapsed;
+    double frameTime = 1000.0 / fps;
+
+    std::cout << "FPS: " << fps
+              << " | Frame time: " << frameTime
+              << " ms" << std::endl;
+
+    frameCount = 0;
+    lastFPSUpdate = currentTime;
 }
 
 
