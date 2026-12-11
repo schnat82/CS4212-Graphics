@@ -1,0 +1,3 @@
+[submodule "triangleChallenge"]
+	path = triangleChallenge
+	url = https://github.com/umdcs4212/triangleChallenge.git

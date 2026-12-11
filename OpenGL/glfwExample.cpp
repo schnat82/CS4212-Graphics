@@ -22,6 +22,7 @@
 
 #include <fstream>
 #include <sstream>
+#include <limits>
 #include <nlohmann/json.hpp>
 
 struct Vertex {
@@ -94,6 +95,52 @@ void destroyMesh(Mesh& mesh)
     glDeleteVertexArrays(1, &mesh.vao);
 
     mesh = Mesh{};
+}
+
+// Each triangle in the challenge contains three XYZ vertices.
+std::vector<Vertex> loadTriangleChallenge(const std::string& path)
+{
+    std::ifstream file(path);
+    if (!file) throw std::runtime_error("Cannot open " + path);
+    std::vector<glm::vec3> points;
+    float xyz[3];
+    auto readFloat = [&](float& value) {
+        file >> std::ws;
+        if (file.peek() == ',') { file.get(); file >> std::ws; }
+        return static_cast<bool>(file >> value);
+    };
+    while (readFloat(xyz[0])) {
+        if (!readFloat(xyz[1]) || !readFloat(xyz[2]))
+            throw std::runtime_error("Incomplete XYZ vertex");
+        if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2]))
+            throw std::runtime_error("Non-finite vertex");
+        points.emplace_back(xyz[0], xyz[1], xyz[2]);
+    }
+    if (!file.eof() || points.empty() || points.size() % 3 != 0)
+        throw std::runtime_error("Invalid triangle list");
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
+    for (const auto& p : points) {
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
+    }
+    const glm::vec3 center = (lo + hi) * 0.5f;
+    const glm::vec3 extent = hi - lo;
+    const float span = glm::max(extent.x, glm::max(extent.y, extent.z));
+    if (!(span > 0.0f)) throw std::runtime_error("Empty mesh bounds");
+    for (auto& p : points) p = (p - center) * (6.0f / span);
+    std::vector<Vertex> vertices;
+    vertices.reserve(points.size());
+    for (size_t i = 0; i < points.size(); i += 3) {
+        const auto a = points[i], b = points[i+1], c = points[i+2];
+        glm::vec3 n = glm::cross(b-a, c-a);
+        float len = glm::length(n);
+        n = len > 0.0f ? n / len : glm::vec3(0,0,1);
+        for (const auto& p : {a,b,c})
+            vertices.push_back({p.x,p.y,p.z,n.x,n.y,n.z,0,0});
+    }
+    std::cout << "Triangle challenge: " << vertices.size()/3 << " triangles loaded\n";
+    return vertices;
 }
 
 std::vector<Vertex> createSquare()
@@ -603,6 +650,13 @@ const std::vector<Vertex> triangleVertices = {
 
 // Initialize geometry.
 Mesh triangleMesh = createMesh(triangleVertices);
+Mesh challengeMesh;
+try {
+    challengeMesh = createMesh(loadTriangleChallenge("trilist.dat"));
+} catch (const std::exception& e) {
+    std::cerr << "Triangle challenge unavailable: " << e.what()
+              << "\nInitialize the triangleChallenge submodule and rebuild.\n";
+}
 
 Mesh squareMesh = createMesh(createSquare());
 
@@ -691,6 +745,7 @@ glBindTexture(GL_TEXTURE_2D, 0);
         if (!shaders[i].load(fragmentFiles[i])) {
             std::cerr << "Failed to load shaders for " << fragmentFiles[i] << '\n';
            destroyMesh(triangleMesh);
+            destroyMesh(challengeMesh);
             destroyMesh(squareMesh);
             destroyMesh(atlasMesh);
             destroyMesh(sphereMesh);
@@ -866,6 +921,7 @@ glDisable(GL_FRAMEBUFFER_SRGB);
     << "6 Earth sphere\n"
     << "7 Ray-tracer comparison\n"
     << "8 Creative sphere scene\n"
+    << "9 Triangle challenge\n"
     << "B Toggle one/two triangles\n"
     << "O Orthographic | P Perspective\n"
     << "W/A/S/D Move camera\n"
@@ -926,6 +982,16 @@ if (glfwGetKey(window, GLFW_KEY_8)
     angle = 0.0f;
     animateModel = false;
 }
+
+        if (glfwGetKey(window, GLFW_KEY_9) == GLFW_PRESS &&
+            mode != 8 && challengeMesh.vertexCount > 0) {
+            mode = 8;
+            camera = OpenGLCamera(glm::vec3(0,0,12), glm::vec3(0,0,-1));
+            usePerspective = true;
+            modelScale = 1.0f;
+            offsetX = offsetY = angle = 0.0f;
+            animateModel = false;
+        }
 
         const bool space = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
         const bool reset = glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS;
@@ -1356,6 +1422,12 @@ else if (mode == 7)
     }
 }
 
+else if (mode == 8)
+{
+    drawMesh(challengeMesh, glm::vec3(0.0f),
+             glm::vec3(0.65f, 0.78f, 0.95f), 0, 0, 0.0f);
+}
+
 // Unbind textures after rendering.
 glActiveTexture(GL_TEXTURE1);
 glBindTexture(GL_TEXTURE_2D, 0);
@@ -1411,6 +1483,7 @@ glDeleteVertexArrays(1, &screenQuadVAO);
 
 // Release all mesh resources.
 destroyMesh(triangleMesh);
+            destroyMesh(challengeMesh);
 destroyMesh(squareMesh);
 destroyMesh(atlasMesh);
 destroyMesh(sphereMesh);

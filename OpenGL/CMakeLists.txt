@@ -83,3 +83,14 @@ if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/raytracerComparisonAssets")
 else()
     message(WARNING "Raytracer comparison assets directory missing")
 endif()
+
+# Copy the professor's triangle challenge data when the submodule is present.
+set(TRIANGLE_CHALLENGE_DATA "${CMAKE_SOURCE_DIR}/triangleChallenge/trilist.dat")
+if(EXISTS "${TRIANGLE_CHALLENGE_DATA}")
+    add_custom_command(TARGET glfwExample POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${TRIANGLE_CHALLENGE_DATA}"
+            "$<TARGET_FILE_DIR:glfwExample>/trilist.dat"
+        VERBATIM
+    )
+endif()
