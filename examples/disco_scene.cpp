@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <iomanip>
 #include <iostream>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -18,7 +20,16 @@
 // A small independent parser also supports the disco-specific options.
 int main(int argc,char** argv) {
     try {
-        int width=640,height=400,rpp=4,depth=6,cpus=4;
+        int width = 640;
+int height = 400;
+int rpp = 4;
+int depth = 6;
+
+#ifdef _OPENMP
+    int cpus = omp_get_max_threads();
+#else
+    int cpus = 1;
+#endif
         double exposure=1.35;
         std::string output="disco_scene.png";
         disco::Settings settings;
@@ -66,26 +77,121 @@ int main(int argc,char** argv) {
         point eye(0,2.95,6.65);
         PerspectiveCamera camera(eye,point(0,3.0,-1.4)-eye,
             1.75,1.75*height/width,1.0,width,height);
-        int n=static_cast<int>(std::sqrt(static_cast<double>(rpp)));
-        bool stratified=n*n==rpp;
+        // Stratified anti-aliasing.
+const int n = static_cast<int>(
+    std::sqrt(static_cast<double>(rpp))
+);
+
+const bool stratified = n * n == rpp;
+
+int completedRows = 0;
+int progressInterval = std::max(1, height / 100);
+
+const auto renderStart =
+    std::chrono::steady_clock::now();
+
 #ifdef _OPENMP
-        omp_set_dynamic(0);
-        omp_set_num_threads(cpus);
-#pragma omp parallel for schedule(dynamic,1)
+    omp_set_dynamic(0);
+    omp_set_num_threads(cpus);
+
+    std::cout << "OpenMP enabled\n";
+    std::cout << "Available processors: "
+              << omp_get_num_procs() << '\n';
+    std::cout << "Requested threads: "
+              << cpus << std::endl;
+
+#pragma omp parallel
 #endif
-        for(int y=0;y<height;++y) {
-            std::mt19937 rng(12345u+static_cast<unsigned>(y));
-            std::uniform_real_distribution<double> jitter(0.0,1.0);
-            for(int x=0;x<width;++x) {
-                vec3 sum;
-                for(int s=0;s<rpp;++s) {
-                    double dx=stratified?(s%n+jitter(rng))/n:jitter(rng);
-                    double dy=stratified?(s/n+jitter(rng))/n:jitter(rng);
-                    sum+=scene.trace(camera.generateRay(x+dx,y+dy),depth);
-                }
-                framebuffer.setPixel(x,y,sum/rpp);
+{
+#ifdef _OPENMP
+#pragma omp single
+    {
+        std::cout << "Active rendering threads: "
+                  << omp_get_num_threads()
+                  << std::endl;
+    }
+
+#pragma omp for schedule(dynamic, 1)
+#endif
+
+    for (int y = 0; y < height; ++y) {
+
+        // Each row has its own random number generator.
+        // This prevents multiple threads sharing RNG state.
+        std::mt19937 rng(
+            12345u + static_cast<unsigned>(y)
+        );
+
+        std::uniform_real_distribution<double>
+            jitter(0.0, 1.0);
+
+        for (int x = 0; x < width; ++x) {
+
+            vec3 sum(0, 0, 0);
+
+            for (int s = 0; s < rpp; ++s) {
+
+                double dx = stratified
+                    ? (s % n + jitter(rng)) / n
+                    : jitter(rng);
+
+                double dy = stratified
+                    ? (s / n + jitter(rng)) / n
+                    : jitter(rng);
+
+                ray r = camera.generateRay(
+                    x + dx,
+                    y + dy
+                );
+
+                sum += scene.trace(r, depth);
+            }
+
+            framebuffer.setPixel(
+                x, y, sum / rpp
+            );
+        }
+
+        // Safely update progress from multiple threads.
+#ifdef _OPENMP
+#pragma omp critical(disco_progress)
+#endif
+        {
+            ++completedRows;
+
+            if (completedRows % progressInterval == 0 ||
+                completedRows == height) {
+
+                double elapsed =
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now()
+                        - renderStart
+                    ).count();
+
+                double progress =
+                    static_cast<double>(completedRows)
+                    / height;
+
+                double remaining =
+                    elapsed * (1.0 - progress)
+                    / progress;
+
+                std::cout
+                    << "\rRendering: "
+                    << std::fixed
+                    << std::setprecision(1)
+                    << progress * 100.0 << "%"
+                    << " | Elapsed: "
+                    << elapsed / 60.0 << " min"
+                    << " | Estimated remaining: "
+                    << remaining / 60.0 << " min     "
+                    << std::flush;
             }
         }
+    }
+}
+
+std::cout << "\nRendering complete!\n";
         // HDR exponential tone mapping followed by gamma correction.
         // PNG's bytes are only produced after the floating-point render.
         std::vector<unsigned char> pixels(static_cast<size_t>(width)*height*3);

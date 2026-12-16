@@ -7,6 +7,7 @@
 
 include_directories(${CMAKE_SOURCE_DIR}/src)
 
+
 add_executable(
     test_pngWrite
     test_pngWrite.cpp
@@ -148,9 +149,8 @@ target_link_libraries(
     ZLIB::ZLIB
 )
 
-if(OpenMP_CXX_FOUND)
-    target_link_libraries(
-        disco_scene
-        PRIVATE OpenMP::OpenMP_CXX
-    )
-endif()
+# Enable OpenMP for the disco scene renderer.
+target_link_libraries(
+    disco_scene
+    PRIVATE OpenMP::OpenMP_CXX
+)

@@ -96,9 +96,11 @@ find_package(glm CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 
-# OpenMP is optional.
-# If unavailable, the renderer runs serially.
-find_package(OpenMP COMPONENTS CXX)
+# Require OpenMP for multithreaded rendering.
+find_package(OpenMP REQUIRED COMPONENTS CXX)
+
+message(STATUS "OpenMP enabled: ${OpenMP_CXX_VERSION}")
+message(STATUS "OpenMP flags: ${OpenMP_CXX_FLAGS}")
 
 # Build the main utility library.
 add_subdirectory(src)
